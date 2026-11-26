@@ -1,0 +1,29 @@
+# NAP — Next Application Package (draft 0.1)
+
+NAP is the planned native application package format for NextOS.
+
+## Current status
+
+The kernel now parses and validates the embedded demo manifest (required fields, duplicate/unknown keys, version syntax, architecture, and safe relative entry path). It still does **not** read `.nap` files from storage, install applications, load executable files, resolve dependencies, or enforce package signatures. `nap list` and `nap info hello` are informational shell commands only.
+
+## Proposed package layout
+
+A future `.nap` package is planned as a container with:
+
+- `manifest.nap` — UTF-8 metadata
+- `bin/` — application executable(s)
+- `assets/` — icons and other resources
+- `LICENSE` — license text
+
+## Manifest draft
+
+Key/value UTF-8 text, one `key=value` pair per line:
+
+- `format=NAP1`
+- `name` — package identifier, lowercase ASCII and hyphens
+- `version` — semantic version
+- `architecture` — initially `x86_64` or `any`
+- `entry` — path to the future application entry point
+- `description` — short description
+
+The dependency model, permissions, signature scheme, and executable ABI are not specified yet and must be designed before real package installation is implemented. The current parser is intentionally limited to the manifest text and does not imply that the referenced entry file exists.

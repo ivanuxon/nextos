@@ -1,0 +1,6 @@
+format=NAP1
+name=hello
+version=0.1.0
+architecture=x86_64
+entry=bin/hello
+description=Example package manifest for NextOS
