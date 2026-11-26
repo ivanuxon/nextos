@@ -1,6 +1,8 @@
 # nextos
 full vibecode, lmao
+
 (+ i not check README which ChatGPT gave me )
+
 offical tg channel NXOS (NextOS) - https://t.me/nextteamoffical (RU only)
 
 
