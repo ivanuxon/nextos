@@ -1,5 +1,6 @@
 # nextos
 full vibecode, lmao
+(+ i not check README which ChatGPT gave me )
 
 
 # NextOS
