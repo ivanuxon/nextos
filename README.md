@@ -9,8 +9,7 @@ full vibecode, lmao
 
 NextOS is an independent operating system project written in C, targeting the x86-64 architecture. Its goal is to build an operating system from the ground up, with its own kernel, system components, graphical environment and package ecosystem.
 
-NextOS is developed as an independent project, without reusing the source code of GarmonyOS.
-
+NextOS is an independent operating system project written in C, targeting the x86-64 architecture. Its goal is to build an operating system from the ground up, with its own kernel, system components, graphical environment and package ecosystem.
 ---
 
 ## About
