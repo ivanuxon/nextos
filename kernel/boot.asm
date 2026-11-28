@@ -1,3 +1,4 @@
+; SPDX-License-Identifier: MIT
 ; Garmony clean x86_64 bootstrap using Multiboot2.
 BITS 32
 
@@ -11,14 +12,13 @@ mb2_header:
     dd 0
     dd mb2_header_end - mb2_header
     dd -(MB2_HEADER_MAGIC + (mb2_header_end - mb2_header))
-    ; Request an 800x600x32 framebuffer.
+    ; Request a 32-bit RGB framebuffer. GRUB menu gfxmode selects dimensions.
     dw 5, 0
     dd 20
-    dd 800, 600, 32
-    ; Header tags must each begin on an 8-byte boundary.
-    ; The framebuffer tag is 20 bytes, so add 4 bytes of padding.
-    dd 0
-    ; End header tag (8 bytes).
+    dd 0, 0, 32
+    ; Tags must start on 8-byte boundaries: pad the 20-byte tag to 24.
+    align 8, db 0
+    ; End header tag.
     dw 0, 0
     dd 8
 mb2_header_end:
@@ -53,13 +53,17 @@ _start:
     cld
     mov esp, stack_top
 
+    ; Multiboot2 entry: EAX = magic, EBX = information structure.
+    ; The serial helpers below clobber EAX (they use AL), so park the magic in
+    ; EBP first. EBX is never touched by them.
+    mov ebp, eax
+
     ; Initialize COM1 and report entry.
     call serial_init32
     mov esi, msg_entry
     call serial_string32
 
-    ; Multiboot2 entry: EAX magic, EBX information structure.
-    cmp eax, MB2_BOOT_MAGIC
+    cmp ebp, MB2_BOOT_MAGIC
     jne .bad_magic
     test ebx, ebx
     jz .bad_magic
@@ -92,6 +96,11 @@ _start:
     jb .bad_info
     cmp eax, 0
     je .tags_done
+    mov esi, edi                ; the whole tag must lie inside the info block
+    add esi, edx
+    jc .bad_info
+    cmp esi, ecx
+    ja .bad_info
     cmp eax, 8                  ; framebuffer tag
     jne .next_tag
     cmp edx, 32
@@ -303,3 +312,6 @@ gdt64:
 .pointer:
     dw $ - gdt64 - 1
     dq gdt64
+
+; Mark the stack as non-executable (silences the linker warning).
+section .note.GNU-stack noalloc noexec nowrite progbits
