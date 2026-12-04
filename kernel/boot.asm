@@ -1,5 +1,5 @@
 ; SPDX-License-Identifier: MIT
-; Garmony clean x86_64 bootstrap using Multiboot2.
+; NextOS x86_64 bootstrap using Multiboot2.
 BITS 32
 
 MB2_HEADER_MAGIC equ 0xE85250D6
@@ -295,12 +295,12 @@ serial_string64:
     ret
 
 section .rodata
-msg_entry:     db 'GARMONY: Multiboot2 entry reached',13,10,0
-msg_tags:      db 'GARMONY: Multiboot2 tags parsed',13,10,0
-msg_bad_magic: db 'GARMONY ERROR: invalid Multiboot2 magic',13,10,0
-msg_bad_info:  db 'GARMONY ERROR: invalid Multiboot2 info tags',13,10,0
-msg_no_lm:     db 'GARMONY ERROR: CPU has no x86_64 Long Mode',13,10,0
-msg_long_mode: db 'GARMONY: entered x86_64 Long Mode',13,10,0
+msg_entry:     db 'NextOS: Multiboot2 entry reached',13,10,0
+msg_tags:      db 'NextOS: Multiboot2 tags parsed',13,10,0
+msg_bad_magic: db 'NextOS ERROR: invalid Multiboot2 magic',13,10,0
+msg_bad_info:  db 'NextOS ERROR: invalid Multiboot2 info tags',13,10,0
+msg_no_lm:     db 'NextOS ERROR: CPU has no x86_64 Long Mode',13,10,0
+msg_long_mode: db 'NextOS: entered x86_64 Long Mode',13,10,0
 
 align 8
 gdt64:

@@ -27,11 +27,10 @@ HOST_CFLAGS := -std=c11 -Wall -Wextra -Wshadow -Werror -g -O1 $(SANITIZE) -Ikern
 BUILD   := build
 ISO     := $(BUILD)/nextos.iso
 KERNEL  := $(BUILD)/kernel.bin
-
-C_MODULES := main serial ps2 input gfx shell desktop nap string vfs
+C_MODULES := main serial ps2 pci xhci usb_hid nap_apps input gfx gui app shell desktop nap string vfs
 OBJS      := $(BUILD)/boot.o $(C_MODULES:%=$(BUILD)/%.o)
 
-TESTS := nap_test shell_test input_test render_test
+TESTS := nap_test shell_test input_test render_test vfs_test app_test gui_test pci_test string_test
 
 .PHONY: all clean run run-serial check test test-nap
 
@@ -40,8 +39,14 @@ all: $(ISO)
 $(BUILD):
 	mkdir -p $(BUILD)/iso/boot/grub
 
+kernel/wallpaper_data.h: tools/gen_wallpaper.py $(wildcard media/wallpaper.jpg)
+	$(PYTHON) tools/gen_wallpaper.py
+
 $(BUILD)/boot.o: kernel/boot.asm | $(BUILD)
 	$(AS) $(ASFLAGS) -o $@ $<
+
+$(BUILD)/desktop.o: kernel/desktop.c kernel/wallpaper_data.h | $(BUILD)
+	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(BUILD)/%.o: kernel/%.c | $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
@@ -61,22 +66,37 @@ $(ISO): $(KERNEL) grub/grub.cfg | $(BUILD)
 	@grub-file --is-x86-multiboot2 $(KERNEL) && echo "Multiboot2: OK"
 
 clean:
-	rm -rf $(BUILD)
+	rm -rf $(BUILD) kernel/wallpaper_data.h
 
 # ---- tests (run on the host, no hardware needed) ----
 
 $(BUILD)/nap_test: tests/nap_test.c kernel/nap.c kernel/nap.h tests/check.h | $(BUILD)
 	$(CC) $(HOST_CFLAGS) -o $@ tests/nap_test.c kernel/nap.c
 
-$(BUILD)/shell_test: tests/shell_test.c kernel/shell.c kernel/nap.c kernel/vfs.c kernel/vfs.c kernel/shell.h kernel/input.h tests/check.h | $(BUILD)
-	$(CC) $(HOST_CFLAGS) -o $@ tests/shell_test.c kernel/shell.c kernel/nap.c kernel/vfs.c
+$(BUILD)/shell_test: tests/shell_test.c kernel/shell.c kernel/app.c kernel/nap.c kernel/vfs.c kernel/shell.h kernel/app.h kernel/input.h tests/check.h | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -o $@ tests/shell_test.c kernel/shell.c kernel/app.c kernel/nap.c kernel/vfs.c
 
 $(BUILD)/input_test: tests/input_test.c kernel/input.c kernel/input.h tests/check.h | $(BUILD)
 	$(CC) $(HOST_CFLAGS) -o $@ tests/input_test.c kernel/input.c
 
-$(BUILD)/render_test: tests/render_test.c kernel/gfx.c kernel/desktop.c kernel/shell.c kernel/nap.c kernel/vfs.c kernel/vfs.c \
-                      kernel/gfx.h kernel/desktop.h kernel/shell.h kernel/input.h tests/check.h | $(BUILD)
-	$(CC) $(HOST_CFLAGS) -o $@ tests/render_test.c kernel/gfx.c kernel/desktop.c kernel/shell.c kernel/nap.c kernel/vfs.c
+$(BUILD)/vfs_test: tests/vfs_test.c kernel/vfs.c kernel/vfs.h tests/check.h | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -o $@ tests/vfs_test.c kernel/vfs.c
+
+$(BUILD)/app_test: tests/app_test.c kernel/app.c kernel/app.h kernel/gui.h kernel/gfx.h tests/check.h | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -o $@ tests/app_test.c kernel/app.c
+
+$(BUILD)/gui_test: tests/gui_test.c kernel/gui.c kernel/gfx.c kernel/gui.h kernel/gfx.h tests/check.h | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -o $@ tests/gui_test.c kernel/gui.c kernel/gfx.c
+
+$(BUILD)/pci_test: tests/pci_test.c kernel/pci.c kernel/pci.h kernel/ports.h tests/check.h | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -o $@ tests/pci_test.c kernel/pci.c
+
+$(BUILD)/string_test: tests/string_test.c kernel/string.c tests/check.h | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -fno-builtin -o $@ tests/string_test.c kernel/string.c
+
+$(BUILD)/render_test: tests/render_test.c kernel/gfx.c kernel/desktop.c kernel/nap_apps.c kernel/app.c kernel/shell.c kernel/nap.c kernel/vfs.c \
+                      kernel/gfx.h kernel/desktop.h kernel/nap_apps.h kernel/app.h kernel/shell.h kernel/input.h kernel/wallpaper_data.h tests/check.h | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -o $@ tests/render_test.c kernel/gfx.c kernel/desktop.c kernel/nap_apps.c kernel/app.c kernel/shell.c kernel/nap.c kernel/vfs.c
 
 test: $(TESTS:%=$(BUILD)/%)
 	@set -e; for t in $(TESTS); do echo "== $$t"; $(BUILD)/$$t; done

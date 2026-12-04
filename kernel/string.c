@@ -46,3 +46,15 @@ NO_IDIOMS int memcmp(const void *a, const void *b, size_t n) {
         if (*x != *y) return *x < *y ? -1 : 1;
     return 0;
 }
+
+/*
+ * strlen is required by the freestanding kernel as well.  GCC may lower an
+ * explicit __builtin_strlen() call to an external strlen symbol even when
+ * -fno-builtin is used for the rest of the translation unit.
+ */
+size_t strlen(const char *s) {
+    const char *p = s;
+    if (!p) return 0;
+    while (*p) ++p;
+    return (size_t)(p - s);
+}

@@ -6,8 +6,12 @@
 #include "gfx.h"
 #include "input.h"
 #include "ports.h"
+#include "pci.h"
 #include "ps2.h"
 #include "serial.h"
+#include "xhci.h"
+#include "usb_hid.h"
+#include "nap_apps.h"
 #include "shell.h"
 
 #if !defined(__x86_64__) || __SIZEOF_POINTER__ != 8
@@ -31,6 +35,8 @@ static struct shell shell;
 static struct desktop desktop;
 static struct kbd_decoder keyboard;
 static struct mouse_decoder mouse;
+static struct xhci_status xhci;
+static uint32_t usb_poll_divider;
 
 /* ---- power ---- */
 
@@ -84,9 +90,16 @@ static void handle_action(enum shell_action action) {
     if (action == SHELL_ACTION_REBOOT)   { render(); reboot_cpu(); }
 }
 
+static enum shell_action dispatch_key(int key) {
+    if (nap_apps_handle_key(key)) {
+        return SHELL_ACTION_NONE;
+    }
+    return shell_key(&shell, key);
+}
+
 void kernel_main(void) {
     serial_init();
-    serial_text("\r\nGARMONY: kernel_main reached (x86_64).\r\n");
+    serial_text("\r\nNextOS: kernel_main reached (x86_64).\r\n");
 
     uint64_t addr = mb_fb_addr;
     uint32_t w = mb_fb_width, h = mb_fb_height, pitch = mb_fb_pitch;
@@ -102,20 +115,22 @@ void kernel_main(void) {
 
     if (!framebuffer_valid(addr, w, h, pitch, bpp, type)) {
         serial_text("FB validation failed: addr/range, dimensions, pitch, bpp or type.\r\n");
-        fatal("GARMONY ERROR: framebuffer validation failed. HALT.\r\n",
+        fatal("NextOS ERROR: framebuffer validation failed. HALT.\r\n",
               "NextOS: framebuffer invalid; serial log has details");
     }
     if (!gfx_init(w, h))
-        fatal("GARMONY ERROR: screen larger than the back buffer. HALT.\r\n",
-              "Garmony: screen resolution too large");
+        fatal("NextOS ERROR: screen larger than the back buffer. HALT.\r\n",
+              "NextOS: screen resolution too large");
 
-    serial_text("GARMONY: framebuffer accepted; drawing desktop.\r\n");
+    serial_text("NextOS: framebuffer accepted; drawing desktop.\r\n");
     framebuffer = (volatile uint32_t *)(uintptr_t)addr;
     framebuffer_bpp = bpp;
     framebuffer_pitch_bytes = pitch;
     framebuffer_pitch_px = pitch / 4;
 
     shell_init(&shell);
+    nap_apps_init();
+    nap_apps_bind_shell(&shell);
     shell_print(&shell, "Welcome to NextOS.");
     shell_print(&shell, "NextOS x86_64 kernel started.");
     shell_print(&shell, "Framebuffer: Multiboot2 32-bit RGB.");
@@ -126,20 +141,49 @@ void kernel_main(void) {
     mouse_decoder_init(&mouse);
     desktop_init(&desktop);
     ps2_init();
+    usb_hid_init();
+
+    /* Hardware inventory: discover USB host controllers before USB HID work. */
+    struct pci_device usb_controllers[PCI_MAX_USB_CONTROLLERS];
+    unsigned usb_count = pci_scan_usb(usb_controllers, PCI_MAX_USB_CONTROLLERS);
+    serial_text("NextOS: PCI USB controllers discovered: ");
+    serial_dec(usb_count);
+    serial_text("\r\n");
+    for (unsigned i = 0; i < usb_count && i < PCI_MAX_USB_CONTROLLERS; ++i) {
+        serial_text("  USB "); serial_text(pci_usb_type(usb_controllers[i].prog_if));
+        serial_text(" PCI "); serial_hex(((uint64_t)usb_controllers[i].bus << 16) |
+                    ((uint64_t)usb_controllers[i].slot << 8) | usb_controllers[i].function);
+        serial_text(" vendor="); serial_hex(usb_controllers[i].vendor_id);
+        serial_text(" device="); serial_hex(usb_controllers[i].device_id);
+        serial_text("\r\n");
+    }
+    if (usb_count == 0) serial_text("NextOS: no PCI USB host controller found.\r\n");
+    if (xhci_init(&xhci)) {
+        xhci_poll_ports(&xhci);
+        usb_hid_enumerate();
+        serial_text("NextOS: xHCI + USB HID initialized.\r\n");
+    } else {
+        serial_text("NextOS: xHCI unavailable; PS/2 input remains active.\r\n");
+    }
     render();
 
     for (;;) {
+        if (++usb_poll_divider >= 10000u) {
+            usb_poll_divider = 0;
+            xhci_poll_ports(&xhci);
+            usb_hid_enumerate();
+        }
         int dirty = 0;
         enum shell_action action = SHELL_ACTION_NONE;
         uint8_t byte;
         enum ps2_source src;
 
-        /* Drain what is pending (bounded, to stay responsive), then redraw once. */
+        /* Drain pending PS/2 bytes first */
         for (unsigned n = 0; n < PS2_BURST_MAX && (src = ps2_read(&byte)) != PS2_NONE; n++) {
             if (src == PS2_KEYBOARD) {
                 int key = kbd_decode(&keyboard, byte);
                 if (key) {
-                    enum shell_action a = shell_key(&shell, key);
+                    enum shell_action a = dispatch_key(key);
                     if (a != SHELL_ACTION_NONE) action = a;
                     dirty = 1;
                 }
@@ -151,6 +195,21 @@ void kernel_main(void) {
                     dirty = 1;
                 }
             }
+        }
+
+        /* Poll USB HID keyboard and mouse */
+        int usb_key = 0;
+        while (usb_hid_poll_key(&usb_key)) {
+            enum shell_action a = dispatch_key(usb_key);
+            if (a != SHELL_ACTION_NONE) action = a;
+            dirty = 1;
+        }
+
+        struct mouse_event usb_mouse_ev;
+        while (usb_hid_poll_mouse(&usb_mouse_ev)) {
+            enum shell_action a = desktop_mouse(&desktop, &shell, &usb_mouse_ev);
+            if (a != SHELL_ACTION_NONE) action = a;
+            dirty = 1;
         }
 
         if (dirty) render();

@@ -35,6 +35,8 @@ void gfx_fill(int x, int y, int w, int h, uint32_t color);
 void gfx_hline(int x, int y, int len, uint32_t color);
 void gfx_vline(int x, int y, int len, uint32_t color);
 void gfx_text(int x, int y, const char *s, uint32_t fg, uint32_t bg);
+/* Draw glyph foreground pixels only, preserving the pixels underneath. */
+void gfx_text_overlay(int x, int y, const char *s, uint32_t fg);
 
 /* Copy the back buffer to a 32-bit framebuffer with the given pitch (pixels). */
 void gfx_present(volatile uint32_t *dst, uint32_t pitch_px);

@@ -113,7 +113,7 @@ static int punct_pixel(char ch, int r, int c) {
     }
 }
 
-static void glyph(int x, int y, char ch, uint32_t fg, uint32_t bg) {
+static void glyph_mode(int x, int y, char ch, uint32_t fg, uint32_t bg, int transparent) {
     if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
 
     int idx = -1;
@@ -123,7 +123,8 @@ static void glyph(int x, int y, char ch, uint32_t fg, uint32_t bg) {
     if (idx >= 0) {
         for (int r = 0; r < GFX_GLYPH_H; r++)
             for (int c = 0; c < GFX_GLYPH_W; c++)
-                gfx_pixel(x + c, y + r, (font_alnum[idx][r] & (1 << (4 - c))) ? fg : bg);
+                if (font_alnum[idx][r] & (1 << (4 - c))) gfx_pixel(x + c, y + r, fg);
+                else if (!transparent) gfx_pixel(x + c, y + r, bg);
         return;
     }
 
@@ -133,16 +134,22 @@ static void glyph(int x, int y, char ch, uint32_t fg, uint32_t bg) {
             int on;
             if (known) on = punct_pixel(ch, r, c);
             else on = (r == 0 || r == GFX_GLYPH_H - 1 || c == 0 || c == GFX_GLYPH_W - 1); /* unknown: box */
-            gfx_pixel(x + c, y + r, on ? fg : bg);
+            if (on) gfx_pixel(x + c, y + r, fg);
+            else if (!transparent) gfx_pixel(x + c, y + r, bg);
         }
     }
     /* Descenders of ',' and ';' live on an eighth row. */
     if (ch == ',' || ch == ';') {
         for (int c = 0; c < GFX_GLYPH_W; c++)
-            gfx_pixel(x + c, y + GFX_GLYPH_H, punct_pixel(ch, GFX_GLYPH_H, c) ? fg : bg);
+            if (punct_pixel(ch, GFX_GLYPH_H, c)) gfx_pixel(x + c, y + GFX_GLYPH_H, fg);
+            else if (!transparent) gfx_pixel(x + c, y + GFX_GLYPH_H, bg);
     }
 }
 
 void gfx_text(int x, int y, const char *s, uint32_t fg, uint32_t bg) {
-    for (; *s; ++s, x += GFX_ADVANCE) glyph(x, y, *s, fg, bg);
+    for (; *s; ++s, x += GFX_ADVANCE) glyph_mode(x, y, *s, fg, bg, 0);
+}
+
+void gfx_text_overlay(int x, int y, const char *s, uint32_t fg) {
+    for (; *s; ++s, x += GFX_ADVANCE) glyph_mode(x, y, *s, fg, 0, 1);
 }

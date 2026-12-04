@@ -54,7 +54,7 @@ static void dump_ppm(const char *path) {
 
 static void test_drawing(void) {
     setup();
-    shell_print(&sh, "Welcome to NextOS 95.");
+    shell_print(&sh, "Welcome to NextOS.");
     shell_print(&sh, "Type HELP, now; ok?");
     desktop_draw(&d, &sh);
 

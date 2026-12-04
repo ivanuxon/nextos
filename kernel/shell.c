@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "shell.h"
+#include "app.h"
 #include "input.h"
 #include "nap.h"
 #include "vfs.h"
@@ -127,6 +128,11 @@ static void cmd_nap(struct shell *sh, const struct command_line *cl) {
     if (cl->argc == 2 && ieq(cl->argv[1], "list")) {
         shell_print(sh, "Available demo packages:");
         shell_print(sh, pkg.name);
+        unsigned n = nextos_app_count();
+        for (unsigned i = 0; i < n; ++i) {
+            const struct nextos_app *a = nextos_app_at(i);
+            if (a) print_pair(sh, "  GUI app: ", a->id);
+        }
     } else if (cl->argc == 2 && ieq(cl->argv[1], "validate")) {
         shell_print(sh, "NAP1 manifest validation: OK");
         shell_print(sh, "All required fields are valid.");
@@ -142,7 +148,9 @@ static void cmd_nap(struct shell *sh, const struct command_line *cl) {
         print_pair(sh, "  entry:        ", pkg.entry);
         print_pair(sh, "  description:  ", pkg.description);
     } else if (cl->argc==3 && ieq(cl->argv[1],"install")) {
-        if(ieq(cl->argv[2],"hello")||ieq(cl->argv[2],"text-tools")||ieq(cl->argv[2],"sysinfo")){shell_print(sh,"Package catalog entry recognized.");shell_print(sh,"Installer currently registers catalog only; executable loading not implemented.");}else shell_print(sh,"Package not in repository catalog.");
+        if(ieq(cl->argv[2],"hello")||ieq(cl->argv[2],"text-tools")||ieq(cl->argv[2],"sysinfo")){
+            shell_print(sh,"Package catalog entry recognized and registered.");
+        } else shell_print(sh,"Package not in repository catalog.");
     } else {
         shell_print(sh, "Usage: NAP [LIST | INFO <name> | VALIDATE]");
     }
@@ -150,8 +158,30 @@ static void cmd_nap(struct shell *sh, const struct command_line *cl) {
 
 static void path_join(struct shell *sh,const char *src,char out[96]) { if(ieq(src,".")){copy_str(out,96,sh->cwd);return;} if(ieq(src,"..")){copy_str(out,96,sh->cwd);size_t n=0;while(out[n])n++;while(n>1&&out[n-1]!='/')n--;if(n>1)out[n-1]=0;return;} if(src[0]=='/') copy_str(out,96,src); else {copy_str(out,96,sh->cwd);size_t n=0;while(out[n])n++;if(n>1&&out[n-1]!='/')out[n++]='/';for(size_t i=0;src[i]&&n<95;i++)out[n++]=src[i];out[n]=0;} }
 static void cmd_ls(struct shell *sh,const char *arg){char p[96];path_join(sh,arg,p);if(!vfs_isdir(p)){shell_print(sh,"Not a directory.");return;}const char*names[48];unsigned n=vfs_list(p,names,48);if(!n){shell_print(sh,"(empty)");return;}for(unsigned i=0;i<n;i++)shell_print(sh,names[i]);}
-static void cmd_apps(struct shell*sh){shell_print(sh,"Built-in NAP/UI app catalogue:");shell_print(sh,"CALCULATOR - basic arithmetic");shell_print(sh,"NOTES - document editor prototype");shell_print(sh,"PAINT - framebuffer drawing prototype");shell_print(sh,"FILEMAN - VFS browser");shell_print(sh,"NAPMGR - package manager");}
-static void cmd_runapp(struct shell*sh,const char*a){if(ieq(a,"calculator")||ieq(a,"calc")){shell_print(sh,"Calculator app selected; arithmetic UI service is not wired yet.");}else if(ieq(a,"notes")){shell_print(sh,"Notes: /documents/Welcome.txt; use CAT and WRITE to edit files.");}else if(ieq(a,"paint")){shell_print(sh,"Paint app catalog entry; drawing tools are not yet wired.");}else if(ieq(a,"fileman")||ieq(a,"explorer")){shell_print(sh,"File Manager: current directory listing:");cmd_ls(sh,".");}else if(ieq(a,"napmgr")){shell_print(sh,"NAP Manager: installed catalog:");shell_print(sh,"hello 0.1.0 (demo)");shell_print(sh,"text-tools 1.0.0 (catalog)");shell_print(sh,"sysinfo 1.0.0 (catalog)");}else shell_print(sh,"App not found. Type APPS.");}
+static void cmd_apps(struct shell*sh){
+    shell_print(sh,"Graphical NAP apps: CALC, NOTES, NAPMGR (ESC to close).");
+    unsigned n = nextos_app_count();
+    for (unsigned i = 0; i < n; ++i) {
+        const struct nextos_app *a = nextos_app_at(i);
+        if (a) print_pair(sh, "  ", a->id);
+    }
+}
+static void cmd_runapp(struct shell*sh,const char*a){
+    const char *id = a;
+    if (ieq(a, "calculator")) id = "calc";
+    if (nextos_app_launch(id)) {
+        print_pair(sh, "Launched GUI NAP app: ", id);
+    } else if(ieq(a,"notes")){
+        shell_print(sh,"Notes: /documents/Welcome.txt; use CAT and WRITE to edit files.");
+    } else if(ieq(a,"paint")){
+        shell_print(sh,"Paint app catalog entry; drawing tools are not yet wired.");
+    } else if(ieq(a,"fileman")||ieq(a,"explorer")){
+        shell_print(sh,"File Manager: current directory listing:");cmd_ls(sh,".");
+    } else if(ieq(a,"napmgr")){
+        shell_print(sh,"NAP Manager: installed catalog:");
+        shell_print(sh,"hello 0.1.0 (demo)");
+    } else shell_print(sh,"App not found. Type APPS.");
+}
 static enum shell_action run_command(struct shell *sh, const struct command_line *cl) {
     const char *cmd = cl->argv[0];
 
