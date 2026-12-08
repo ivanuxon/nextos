@@ -179,11 +179,11 @@ static void test_strings(void) {
     /* Every result code has its own non-empty message. */
     for (int a = NAP_OK; a <= NAP_ERR_EMPTY_VALUE; a++) {
         const char *sa = nap_result_string((enum nap_result)a);
-        CHECK(sa && *sa && strcmp(sa, "unknown parser error") != 0);
+        CHECK(sa && *sa && strcmp(sa, "неизвестная ошибка разбора") != 0);
         for (int b = a + 1; b <= NAP_ERR_EMPTY_VALUE; b++)
             CHECK(strcmp(sa, nap_result_string((enum nap_result)b)) != 0);
     }
-    CHECK_STR(nap_result_string((enum nap_result)999), "unknown parser error");
+    CHECK_STR(nap_result_string((enum nap_result)999), "неизвестная ошибка разбора");
 }
 
 /* The shipped example file must stay in sync with the built-in manifest. */

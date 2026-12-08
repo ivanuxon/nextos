@@ -13,6 +13,9 @@ void nap_apps_bind_shell(struct shell *sh);
 
 /* Draw the currently active graphical NAP application window. */
 void nap_apps_draw_active(void);
+struct rect nap_apps_window_rect(void);
+void nap_apps_move_window(int dx, int dy);
+void nap_apps_resize_window(int dw, int dh);
 
 /* Dispatch mouse move/down/up or key event to the active NAP app.
  * Returns 1 if the app handled/consumed the event, 0 otherwise. */

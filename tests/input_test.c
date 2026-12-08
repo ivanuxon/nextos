@@ -19,6 +19,7 @@ static int press(uint8_t sc) { return kbd_decode(&kbd, sc); }
 
 static void test_keyboard(void) {
     kbd_decoder_init(&kbd);
+    kbd_toggle_layout(&kbd); /* Existing ASCII tests exercise the EN layout. */
     CHECK_INT(press(SC_A), 'a');
     CHECK_INT(press(SC_A | 0x80), 0);               /* key release */
     CHECK_INT(press(SC_SPACE), ' ');
@@ -55,6 +56,7 @@ static void test_keyboard(void) {
 
 static void test_keyboard_special(void) {
     kbd_decoder_init(&kbd);
+    kbd_toggle_layout(&kbd);
     CHECK_INT(press(0xE0), 0);
     CHECK_INT(press(0x48), KEY_UP);
     CHECK_INT(press(0xE0), 0);
@@ -72,6 +74,27 @@ static void test_keyboard_special(void) {
     CHECK_INT(press(0x58), 0);
     CHECK_INT(press(0x7F), 0);
     CHECK_INT(press(0x01), 0);                      /* Esc: no character */
+}
+
+
+static void test_russian_layout(void) {
+    kbd_decoder_init(&kbd); /* RU is the default layout. */
+    CHECK_INT(press(0x10), KEY_UNICODE_BASE + 0x0439); /* Й */
+    CHECK_INT(press(0x10 | 0x80), 0);
+    press(SC_LSHIFT);
+    CHECK_INT(press(0x10), KEY_UNICODE_BASE + 0x0419); /* Й uppercase */
+    press(SC_LSHIFT | 0x80);
+    CHECK_INT(kbd_translate_ascii(&kbd, 'q'), KEY_UNICODE_BASE + 0x0439);
+    CHECK_INT(kbd_translate_ascii(&kbd, 'Q'), KEY_UNICODE_BASE + 0x0419);
+    kbd_toggle_layout(&kbd);
+    CHECK_INT(press(SC_A), 'a');
+
+    kbd_decoder_init(&kbd);
+    press(SC_LSHIFT);
+    CHECK_INT(press(0x38), KEY_LAYOUT_TOGGLE); /* Alt while Shift is held */
+    CHECK_INT(kbd_is_russian(&kbd), 1); /* dispatch layer owns the actual switch */
+    kbd_toggle_layout(&kbd);
+    CHECK_INT(kbd_is_russian(&kbd), 0);
 }
 
 static void test_mouse(void) {
@@ -121,6 +144,7 @@ static void test_mouse(void) {
 int main(void) {
     test_keyboard();
     test_keyboard_special();
+    test_russian_layout();
     test_mouse();
     return check_report("input_test");
 }

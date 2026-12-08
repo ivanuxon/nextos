@@ -41,8 +41,8 @@ int gui_button(struct rect r, const char *text) {
     gfx_fill(r.x, r.y, 1, r.h, GUI_COLOR_BORDER);
     gfx_fill(r.x + r.w - 1, r.y, 1, r.h, GUI_COLOR_BORDER);
     if (text) {
-        int tx = r.x + (r.w - (int)__builtin_strlen(text) * GFX_ADVANCE) / 2;
-        int ty = r.y + (r.h - GFX_GLYPH_H) / 2;
+        int tx = r.x + (r.w - gfx_text_width(text)) / 2;
+        int ty = r.y + (r.h - 12) / 2;
         gui_label(tx, ty, text, GUI_COLOR_TEXT);
     }
     return hover && current.mouse_pressed;
@@ -55,7 +55,7 @@ int gui_text_field(struct rect r, const char *text, int focused) {
     gfx_fill(r.x, r.y + r.h - 1, r.w, 1, border);
     gfx_fill(r.x, r.y, 1, r.h, border);
     gfx_fill(r.x + r.w - 1, r.y, 1, r.h, border);
-    if (text) gui_label(r.x + 7, r.y + (r.h - GFX_GLYPH_H) / 2, text, GUI_COLOR_TEXT);
+    if (text) gui_label(r.x + 7, r.y + (r.h - 12) / 2, text, GUI_COLOR_TEXT);
     return gui_point_in(r, current.mouse_x, current.mouse_y) && current.mouse_pressed;
 }
 

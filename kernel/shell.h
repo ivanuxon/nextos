@@ -10,7 +10,7 @@
 
 #define SHELL_PROMPT      "C:\\NEXTOS> "
 #define SHELL_LOG_LINES   64
-#define SHELL_LOG_COLS    72    /* includes the terminating NUL */
+#define SHELL_LOG_COLS    160    /* includes the terminating NUL */
 #define SHELL_INPUT_MAX   60    /* prompt + input still fits in one log line */
 #define SHELL_HISTORY     8
 

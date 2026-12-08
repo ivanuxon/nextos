@@ -6,19 +6,26 @@
 #include <stdlib.h>
 #include "check.h"
 #include "desktop.h"
+#include "wallpaper.h"
 #include "gfx.h"
 #include "shell.h"
+#include "app.h"
+#include "nap_apps.h"
+#include "lang.h"
 
 #define W 800
 #define H 600
 
 static struct desktop d;
 static struct shell sh;
+static int apps_registered;
 
 static void setup(void) {
     gfx_init(W, H);
     shell_init(&sh);
     desktop_init(&d);
+    if (!apps_registered) { nap_apps_init(); apps_registered = 1; }
+    nextos_app_stop();
 }
 
 static uint32_t px(int x, int y) { return gfx_backbuffer()[y * W + x]; }
@@ -58,10 +65,10 @@ static void test_drawing(void) {
     shell_print(&sh, "Type HELP, now; ok?");
     desktop_draw(&d, &sh);
 
-    CHECK_INT(px(700, 20), 0x00172439);                     /* accent side panel */
+    CHECK(px(700, 20) != 0);                               /* wallpaper is present */
     CHECK_INT(px(d.win_x + 100, d.win_y + 10), 0x00172439); /* title bar */
     CHECK_INT(px(d.win_x + 20, d.win_y + 300), 0x00081018); /* terminal background */
-    CHECK_INT(px(400, H - 3), 0x001B2940);                  /* taskbar */
+    CHECK_INT(px(400, H - 3), 0x00132033);                  /* taskbar panel */
 
     /* Text really lands in the terminal: some non-background pixel in the first row. */
     int lit = 0;
@@ -92,6 +99,20 @@ static void test_angle_glyphs(void) {
     for (int r = 0; r < GFX_GLYPH_H; r++)
         for (int c = 0; c < GFX_GLYPH_W; c++)
             CHECK_INT(px(10 + c, 10 + r), px(30 + (GFX_GLYPH_W - 1 - c), 10 + r));
+}
+
+
+static void test_cyrillic_text(void) {
+    setup();
+    gfx_fill(0, 0, W, H, 0);
+    CHECK_INT(gfx_text_width("A"), 7);
+    CHECK_INT(gfx_text_width("А"), 9);
+    gfx_text(10, 10, "Привет, NextOS!", 0x00FFFFFFu, 0);
+    int lit = 0;
+    for (int y = 10; y < 22; ++y)
+        for (int x = 10; x < 80; ++x)
+            if (px(x, y) != 0) ++lit;
+    CHECK(lit > 20);
 }
 
 static void test_clipping(void) {
@@ -128,13 +149,14 @@ static void test_start_menu(void) {
     CHECK_INT(d.window_open, 1);
     CHECK_INT(d.start_open, 0);
 
-    /* "My Computer" logs a message. */
+    /* "My Computer" now opens the real NAP File Manager. */
     center(desktop_start_button_rect(), &x, &y);
     click(x, y);
     center(desktop_menu_item_rect(MENU_MY_COMPUTER), &x, &y);
     click(x, y);
-    CHECK_STR(shell_log_line(&sh, shell_log_count(&sh) - 1),
-              "File Manager: use LS, CD, CAT, TOUCH, MKDIR, WRITE, RM and TREE.");
+    CHECK(nextos_app_active() != 0);
+    CHECK_STR(nextos_app_active()->id, "files");
+    nextos_app_stop();
 
     /* Shut down. */
     center(desktop_start_button_rect(), &x, &y);
@@ -233,11 +255,12 @@ static void test_drag(void) {
 static void test_icons_and_clickthrough(void) {
     setup();
     int x, y;
-    center(desktop_icon_rect(ICON_NAP_PACKAGES), &x, &y);
+    center(desktop_icon_rect(ICON_MY_COMPUTER), &x, &y);
     d.window_open = 0;
     click(x, y);
-    CHECK_INT(d.window_open, 1);
-    CHECK_STR(shell_log_line(&sh, shell_log_count(&sh) - 1), "NAP Center selected. Use NAP LIST / INFO / INSTALL.");
+    CHECK(nextos_app_active() != 0);
+    CHECK_STR(nextos_app_active()->id, "files");
+    nextos_app_stop();
 
     /* A click inside the window must not reach an icon underneath it. */
     d.win_x = 0; d.win_y = 40;
@@ -249,6 +272,77 @@ static void test_icons_and_clickthrough(void) {
     }
 }
 
+
+static void test_nap_app_registry_and_settings(void) {
+    setup();
+    CHECK_INT(nextos_app_count(), 7);
+    CHECK(nextos_app_find("settings") != 0);
+    CHECK(nextos_app_find("files") != 0);
+    CHECK(nextos_app_find("sysinfo") != 0);
+    CHECK(nextos_app_find("calendar") != 0);
+
+    CHECK_INT(nextos_app_launch("settings"), 1);
+    desktop_draw(&d, &sh); /* view-only apps must have a valid event callback */
+    nextos_lang_set(NEXTOS_LANG_EN);
+    CHECK_INT(nextos_lang_is_english(), 1);
+    desktop_draw(&d, &sh);
+    nextos_lang_set(NEXTOS_LANG_RU);
+    CHECK_INT(nextos_lang_is_english(), 0);
+    nextos_app_stop();
+
+    CHECK_INT(nextos_app_launch("sysinfo"), 1);
+    desktop_draw(&d, &sh);
+    nextos_app_stop();
+    CHECK_INT(nextos_app_launch("calendar"), 1);
+    desktop_draw(&d, &sh);
+    nextos_app_stop();
+}
+
+
+static void test_window_geometry_controls(void) {
+    setup();
+    CHECK_INT(nextos_app_launch("settings"), 1);
+    struct rect a=nap_apps_window_rect();
+    nap_apps_move_window(24,18);
+    struct rect b=nap_apps_window_rect();
+    CHECK_INT(b.x-a.x,24);
+    CHECK_INT(b.y-a.y,18);
+    nap_apps_resize_window(40,30);
+    struct rect c=nap_apps_window_rect();
+    CHECK_INT(c.w-b.w,40);
+    CHECK_INT(c.h-b.h,30);
+    nextos_app_stop();
+
+    setup();
+    struct rect before=desktop_window_rect(&d);
+    struct mouse_event ev={.dx=before.x+before.w-5-d.mouse_x,
+                           .dy=before.y+before.h-5-d.mouse_y,.left=1};
+    (void)desktop_mouse(&d,&sh,&ev);
+    ev=(struct mouse_event){.dx=18,.dy=14,.left=1};
+    (void)desktop_mouse(&d,&sh,&ev);
+    struct rect after=desktop_window_rect(&d);
+    CHECK_INT(after.w,before.w+18);
+    CHECK_INT(after.h,before.h+14);
+}
+
+
+static void test_start_menu_with_active_app(void) {
+    setup();
+    CHECK_INT(nextos_app_launch("calc"), 1);
+    int x,y;
+    center(desktop_start_button_rect(),&x,&y);
+    CHECK_INT(click(x,y),SHELL_ACTION_NONE);
+    CHECK_INT(d.start_open,1);
+    /* The menu is a shell surface above the app and remains interactive. */
+    struct rect mr=desktop_menu_item_rect(MENU_SETTINGS);
+    center(mr,&x,&y);
+    CHECK_INT(click(x,y),SHELL_ACTION_NONE);
+    CHECK_INT(d.start_open,0);
+    CHECK(nextos_app_active()!=0);
+    CHECK_STR(nextos_app_active()->id,"settings");
+    nextos_app_stop();
+}
+
 static void test_small_screen(void) {
     gfx_init(640, 480);
     shell_init(&sh);
@@ -256,17 +350,53 @@ static void test_small_screen(void) {
     CHECK(d.win_x + desktop_window_rect(&d).w <= 640);
     CHECK(d.win_y + desktop_window_rect(&d).h <= 480 - DESKTOP_TASKBAR_H);
     desktop_draw(&d, &sh);                           /* must not write out of bounds (ASan) */
+
+    gfx_init(320, 200);
+    desktop_init(&d);
+    struct rect menu = desktop_menu_rect();
+    CHECK(menu.x >= 0 && menu.y >= 0);
+    CHECK(menu.x + menu.w <= 320);
+    CHECK(menu.y + menu.h <= 200 - DESKTOP_TASKBAR_H);
+    for (int i=0; i<MENU_ITEM_COUNT; ++i) {
+        struct rect item = desktop_menu_item_rect((enum menu_item)i);
+        CHECK(rect_contains(menu, item.x, item.y));
+        CHECK(item.x + item.w <= menu.x + menu.w);
+        CHECK(item.y + item.h <= menu.y + menu.h);
+    }
+    desktop_draw(&d, &sh);
     gfx_init(W, H);
 }
 
+
+static void test_wallpaper_selection(void) {
+    CHECK_INT(wallpaper_set(NEXTOS_WALLPAPER_DEFAULT),1);
+    CHECK_INT(wallpaper_get(),NEXTOS_WALLPAPER_DEFAULT);
+    CHECK(wallpaper_pixels_get()!=0);
+    CHECK_INT(wallpaper_width(),640);
+    CHECK_INT(wallpaper_height(),360);
+    CHECK_INT(wallpaper_set(NEXTOS_WALLPAPER_CUSTOM),1);
+    CHECK_INT(wallpaper_get(),NEXTOS_WALLPAPER_CUSTOM);
+    CHECK(wallpaper_pixels_get()!=0);
+    CHECK_INT(wallpaper_width(),640);
+    CHECK_INT(wallpaper_height(),360);
+    CHECK_INT(wallpaper_set(99),0);
+    CHECK_INT(wallpaper_get(),NEXTOS_WALLPAPER_CUSTOM);
+    (void)wallpaper_set(NEXTOS_WALLPAPER_DEFAULT);
+}
+
 int main(void) {
+    test_wallpaper_selection();
     test_drawing();
     test_angle_glyphs();
+    test_cyrillic_text();
     test_clipping();
     test_start_menu();
     test_window();
     test_drag();
     test_icons_and_clickthrough();
+    test_nap_app_registry_and_settings();
+    test_window_geometry_controls();
+    test_start_menu_with_active_app();
     test_small_screen();
     return check_report("render_test");
 }

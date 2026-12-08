@@ -36,16 +36,16 @@ static void test_basic_commands(void) {
     CHECK_STR(last(), "guest");
 
     type("bogus\n");
-    CHECK_STR(last(), "Unknown command. Type HELP.");
+    CHECK_STR(last(), "Неизвестная команда. Введите HELP.");
 
     type("uname\n");
-    CHECK(log_contains("x86_64 freestanding C"));
+    CHECK(log_contains("автономный код на C"));
 }
 
 static void test_case_and_spaces(void) {
     fresh();
     type("HELP\n");                 /* the help text says "Type HELP": uppercase must work */
-    CHECK(log_contains("ECHO text"));
+    CHECK(log_contains("ECHO — вывести"));
 
     fresh();
     type("   HoStNaMe   \n");
@@ -67,7 +67,7 @@ static void test_case_and_spaces(void) {
 static void test_nap(void) {
     fresh();
     type("nap\n");
-    CHECK(log_contains("Next Application Package"));
+    CHECK(log_contains("пакет приложений NextOS"));
 
     fresh();
     type("NAP LIST\n");
@@ -75,31 +75,31 @@ static void test_nap(void) {
 
     fresh();
     type("nap validate\n");
-    CHECK(log_contains("validation: OK"));
+    CHECK(log_contains("Проверка манифеста NAP1: успешно"));
 
     fresh();
     type("nap info hello\n");
-    CHECK(log_contains("version:      0.1.0"));
-    CHECK(log_contains("entry:        bin/hello"));
+    CHECK(log_contains("версия:       0.1.0"));
+    CHECK(log_contains("запуск:       bin/hello"));
     CHECK(log_contains("Example package manifest for NextOS"));
 
     fresh();
     type("nap info nothing\n");
-    CHECK_STR(last(), "Unknown package: nothing");
+    CHECK_STR(last(), "Неизвестный пакет: nothing");
 
     fresh();
     type("nap frobnicate\n");
-    CHECK(log_contains("Usage: NAP"));
+    CHECK(log_contains("Использование: NAP"));
     type("nap info\n");
-    CHECK_STR(last(), "Usage: NAP [LIST | INFO <name> | VALIDATE]");
+    CHECK_STR(last(), "Использование: NAP [LIST | INFO <имя> | VALIDATE]");
 }
 
 static void test_power_actions(void) {
     fresh();
     CHECK_INT(type("shutdown\n"), SHELL_ACTION_POWEROFF);
-    CHECK_STR(last(), "Powering off...");
+    CHECK_STR(last(), "Выключение...");
     CHECK_INT(type("reboot\n"), SHELL_ACTION_REBOOT);
-    CHECK_STR(last(), "Restarting...");
+    CHECK_STR(last(), "Перезагрузка...");
     CHECK_INT(type("help\n"), SHELL_ACTION_NONE);
 }
 
@@ -121,6 +121,28 @@ static void test_editing(void) {
     shell_key(&sh, '\n');
     CHECK_INT(strlen(line_from_end(1)), strlen(SHELL_PROMPT) + SHELL_INPUT_MAX);   /* echo not truncated */
     CHECK(strlen(SHELL_PROMPT) + SHELL_INPUT_MAX < SHELL_LOG_COLS);
+}
+
+
+static void test_russian_input(void) {
+    fresh();
+    shell_key(&sh, KEY_UNICODE_BASE + 0x041F); /* П */
+    shell_key(&sh, KEY_UNICODE_BASE + 0x0440); /* р */
+    CHECK_STR(sh.input, "Пр");
+    CHECK_INT(sh.input_len, 4);
+    shell_key(&sh, '\b');
+    CHECK_STR(sh.input, "П");
+    CHECK_INT(sh.input_len, 2);
+}
+
+
+static void test_russian_command_alias(void) {
+    static const unsigned codepoints[] = {0x0441,0x043F,0x0440,0x0430,0x0432,0x043A,0x0430}; /* справка */
+    fresh();
+    for (unsigned i = 0; i < sizeof(codepoints)/sizeof(codepoints[0]); ++i)
+        shell_key(&sh, KEY_UNICODE_BASE + (int)codepoints[i]);
+    shell_key(&sh, '\n');
+    CHECK(log_contains("СПРАВКА:"));
 }
 
 static void test_history(void) {
@@ -227,6 +249,8 @@ int main(void) {
     test_nap();
     test_power_actions();
     test_editing();
+    test_russian_input();
+    test_russian_command_alias();
     test_history();
     test_history_list_and_limits();
     test_log_ring();

@@ -169,20 +169,20 @@ enum nap_result nap_parse_manifest(const char *text, struct nap_manifest *out) {
 
 const char *nap_result_string(enum nap_result result) {
     switch (result) {
-    case NAP_OK:                 return "valid manifest";
-    case NAP_ERR_EMPTY:          return "empty input";
-    case NAP_ERR_LINE_TOO_LONG:  return "line too long";
-    case NAP_ERR_SYNTAX:         return "expected key=value";
-    case NAP_ERR_UNKNOWN_KEY:    return "unknown key";
-    case NAP_ERR_DUPLICATE_KEY:  return "duplicate key";
-    case NAP_ERR_VALUE_TOO_LONG: return "value too long";
-    case NAP_ERR_EMPTY_VALUE:    return "empty value";
-    case NAP_ERR_BAD_FORMAT:     return "unsupported format (expected NAP1)";
-    case NAP_ERR_BAD_NAME:       return "invalid package name";
-    case NAP_ERR_BAD_VERSION:    return "invalid version (expected x.y.z)";
-    case NAP_ERR_BAD_ARCH:       return "unsupported architecture";
-    case NAP_ERR_BAD_ENTRY:      return "unsafe or invalid entry path";
-    case NAP_ERR_MISSING_FIELD:  return "required field missing";
+    case NAP_OK:                 return "корректный манифест";
+    case NAP_ERR_EMPTY:          return "пустой ввод";
+    case NAP_ERR_LINE_TOO_LONG:  return "слишком длинная строка";
+    case NAP_ERR_SYNTAX:         return "ожидался формат ключ=значение";
+    case NAP_ERR_UNKNOWN_KEY:    return "неизвестный ключ";
+    case NAP_ERR_DUPLICATE_KEY:  return "повторяющийся ключ";
+    case NAP_ERR_VALUE_TOO_LONG: return "слишком длинное значение";
+    case NAP_ERR_EMPTY_VALUE:    return "пустое значение";
+    case NAP_ERR_BAD_FORMAT:     return "неподдерживаемый формат (ожидался NAP1)";
+    case NAP_ERR_BAD_NAME:       return "недопустимое имя пакета";
+    case NAP_ERR_BAD_VERSION:    return "недопустимая версия (ожидался формат x.y.z)";
+    case NAP_ERR_BAD_ARCH:       return "архитектура не поддерживается";
+    case NAP_ERR_BAD_ENTRY:      return "небезопасный или недопустимый путь запуска";
+    case NAP_ERR_MISSING_FIELD:  return "отсутствует обязательное поле";
     }
-    return "unknown parser error";
+    return "неизвестная ошибка разбора";
 }

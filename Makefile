@@ -27,10 +27,10 @@ HOST_CFLAGS := -std=c11 -Wall -Wextra -Wshadow -Werror -g -O1 $(SANITIZE) -Ikern
 BUILD   := build
 ISO     := $(BUILD)/nextos.iso
 KERNEL  := $(BUILD)/kernel.bin
-C_MODULES := main serial ps2 pci xhci usb_hid nap_apps input gfx gui app shell desktop nap string vfs
+C_MODULES := main serial ps2 pci xhci usb_hid nap_apps input gfx gui app shell desktop nap string vfs lang acpi n11 nwm nxusr nap_n11 wallpaper
 OBJS      := $(BUILD)/boot.o $(C_MODULES:%=$(BUILD)/%.o)
 
-TESTS := nap_test shell_test input_test render_test vfs_test app_test gui_test pci_test string_test
+TESTS := nap_test shell_test input_test render_test vfs_test app_test gui_test pci_test string_test lang_test nwm_test
 
 .PHONY: all clean run run-serial check test test-nap
 
@@ -39,13 +39,19 @@ all: $(ISO)
 $(BUILD):
 	mkdir -p $(BUILD)/iso/boot/grub
 
-kernel/wallpaper_data.h: tools/gen_wallpaper.py $(wildcard media/wallpaper.jpg)
+kernel/wallpaper_data.h kernel/wallpaper_custom_data.h: tools/gen_wallpaper.py $(wildcard media/wallpaper.jpg media/custom-wallpaper.webp)
 	$(PYTHON) tools/gen_wallpaper.py
 
 $(BUILD)/boot.o: kernel/boot.asm | $(BUILD)
 	$(AS) $(ASFLAGS) -o $@ $<
 
-$(BUILD)/desktop.o: kernel/desktop.c kernel/wallpaper_data.h | $(BUILD)
+$(BUILD)/gfx.o: kernel/gfx.c kernel/gfx.h kernel/cyrillic_font.h | $(BUILD)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/wallpaper.o: kernel/wallpaper.c kernel/wallpaper.h kernel/wallpaper_data.h kernel/wallpaper_custom_data.h | $(BUILD)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILD)/desktop.o: kernel/desktop.c kernel/wallpaper_data.h kernel/wallpaper_custom_data.h kernel/wallpaper.h | $(BUILD)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(BUILD)/%.o: kernel/%.c | $(BUILD)
@@ -94,9 +100,15 @@ $(BUILD)/pci_test: tests/pci_test.c kernel/pci.c kernel/pci.h kernel/ports.h tes
 $(BUILD)/string_test: tests/string_test.c kernel/string.c tests/check.h | $(BUILD)
 	$(CC) $(HOST_CFLAGS) -fno-builtin -o $@ tests/string_test.c kernel/string.c
 
-$(BUILD)/render_test: tests/render_test.c kernel/gfx.c kernel/desktop.c kernel/nap_apps.c kernel/app.c kernel/shell.c kernel/nap.c kernel/vfs.c \
-                      kernel/gfx.h kernel/desktop.h kernel/nap_apps.h kernel/app.h kernel/shell.h kernel/input.h kernel/wallpaper_data.h tests/check.h | $(BUILD)
-	$(CC) $(HOST_CFLAGS) -o $@ tests/render_test.c kernel/gfx.c kernel/desktop.c kernel/nap_apps.c kernel/app.c kernel/shell.c kernel/nap.c kernel/vfs.c
+$(BUILD)/lang_test: tests/lang_test.c kernel/lang.c kernel/lang.h tests/check.h | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -o $@ tests/lang_test.c kernel/lang.c
+
+$(BUILD)/nwm_test: tests/nwm_test.c kernel/n11.c kernel/nwm.c kernel/gfx.c kernel/n11.h kernel/nwm.h tests/check.h | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -o $@ tests/nwm_test.c kernel/n11.c kernel/nwm.c kernel/gfx.c
+
+$(BUILD)/render_test: tests/render_test.c kernel/gfx.c kernel/gui.c kernel/desktop.c kernel/nap_apps.c kernel/app.c kernel/shell.c kernel/nap.c kernel/vfs.c kernel/lang.c kernel/lang.c \
+                      kernel/gfx.h kernel/desktop.h kernel/nap_apps.h kernel/app.h kernel/shell.h kernel/input.h kernel/wallpaper_data.h kernel/wallpaper_custom_data.h kernel/wallpaper.h tests/check.h | $(BUILD)
+	$(CC) $(HOST_CFLAGS) -o $@ tests/render_test.c kernel/gfx.c kernel/gui.c kernel/desktop.c kernel/nap_apps.c kernel/app.c kernel/shell.c kernel/nap.c kernel/vfs.c kernel/lang.c kernel/wallpaper.c
 
 test: $(TESTS:%=$(BUILD)/%)
 	@set -e; for t in $(TESTS); do echo "== $$t"; $(BUILD)/$$t; done

@@ -16,5 +16,14 @@ int main(void) {
     gui_separator(10, 60, 100);
     gui_end();
     CHECK(gfx_backbuffer()[5u * gfx_width() + 5u] == GUI_COLOR_TITLE);
+    uint32_t layer[16u*16u]={0};
+    CHECK(gfx_target_begin(layer,16,16,16));
+    gfx_fill(2,3,5,4,0x00123456u);
+    gfx_pixel(15,15,0x00654321u);
+    gfx_target_end();
+    CHECK(layer[3u*16u+2u]==0x00123456u);
+    CHECK(layer[6u*16u+6u]==0x00123456u);
+    CHECK(layer[15u*16u+15u]==0x00654321u);
+    CHECK(gfx_backbuffer()[5u * gfx_width() + 5u] == GUI_COLOR_TITLE);
     return check_report("gui_test");
 }

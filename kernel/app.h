@@ -7,6 +7,7 @@
 
 #define NEXTOS_APP_ABI_VERSION 1u
 #define NEXTOS_APP_MAX 16u
+#define NEXTOS_APP_RUNNING_MAX 6u
 #define NEXTOS_APP_ID_MAX 31u
 #define NEXTOS_APP_NAME_MAX 47u
 
@@ -42,6 +43,10 @@ const struct nextos_app *nextos_app_at(unsigned index);
 int nextos_app_launch(const char *id);
 void nextos_app_stop(void);
 const struct nextos_app *nextos_app_active(void);
+unsigned nextos_app_running_count(void);
+const struct nextos_app *nextos_app_running_at(unsigned index);
+int nextos_app_select(const char *id);
+int nextos_app_is_running(const char *id);
 void nextos_app_dispatch(const struct nextos_app_event *event);
 void nextos_app_draw(void);
 

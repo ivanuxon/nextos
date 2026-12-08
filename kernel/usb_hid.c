@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "usb_hid.h"
+#include "input.h"
 #include "xhci.h"
 #include "serial.h"
 #include <stddef.h>
@@ -152,9 +153,9 @@ static int alloc_hid_binding(uint8_t slot_id, uint8_t kind, uint8_t ep_num,
     return 0;
 }
 
-static void probe_slot(uint8_t slot_id) {
+static int probe_slot(uint8_t slot_id) {
     struct xhci_usb_device *dev = xhci_get_device(slot_id);
-    if (!dev) return;
+    if (!dev) return 0;
 
     struct usb_device_desc ddesc;
     zero_bytes(&ddesc, sizeof(ddesc));
@@ -169,7 +170,7 @@ static void probe_slot(uint8_t slot_id) {
         serial_text("USB HID: GET_DESCRIPTOR(Device) failed slot=");
         serial_dec(slot_id);
         serial_text("\r\n");
-        return;
+        return 0;
     }
 
     serial_text("USB HID: slot=");
@@ -190,11 +191,11 @@ static void probe_slot(uint8_t slot_id) {
         .wLength = sizeof(cshort)
     };
     if (!xhci_control_transfer(slot_id, &req_cfg0, &cshort, sizeof(cshort))) {
-        return;
+        return 0;
     }
 
     uint16_t total = cshort.wTotalLength;
-    if (total < sizeof(cshort)) return;
+    if (total < sizeof(cshort)) return 0;
     if (total > sizeof(cfg_buf)) total = (uint16_t)sizeof(cfg_buf);
 
     struct usb_setup_packet req_cfg_full = {
@@ -205,7 +206,7 @@ static void probe_slot(uint8_t slot_id) {
         .wLength = total
     };
     if (!xhci_control_transfer(slot_id, &req_cfg_full, cfg_buf, total)) {
-        return;
+        return 0;
     }
 
     const struct usb_config_desc *cfg = (const struct usb_config_desc *)cfg_buf;
@@ -217,10 +218,12 @@ static void probe_slot(uint8_t slot_id) {
         .wLength = 0
     };
     if (!xhci_control_transfer(slot_id, &req_set_cfg, NULL, 0)) {
-        return;
+        return 0;
     }
 
-    /* Walk descriptors and bind HID Boot keyboard / mouse interfaces */
+    /* Walk descriptors and bind HID Boot keyboard / mouse interfaces.
+       A failed endpoint configuration is retried on the next scan. */
+    int retry_probe = 0;
     const uint8_t *p = cfg_buf;
     size_t offset = 0;
     const struct usb_iface_desc *cur_iface = NULL;
@@ -245,7 +248,7 @@ static void probe_slot(uint8_t slot_id) {
                 uint8_t ep_num = ep->bEndpointAddress & 0x0Fu;
                 uint16_t mps = ep->wMaxPacketSize & 0x07FFu;
                 if (mps == 0) mps = 8u;
-                uint8_t rpt_len = (cur_iface->bInterfaceProtocol == USB_PROTOCOL_KBD) ? 8u : 4u;
+                uint8_t rpt_len = (cur_iface->bInterfaceProtocol == USB_PROTOCOL_KBD) ? 8u : 3u;
 
                 /* Select Boot Protocol (0) */
                 struct usb_setup_packet set_proto = {
@@ -266,11 +269,14 @@ static void probe_slot(uint8_t slot_id) {
                     serial_text(" EP=");
                     serial_dec(ep_num);
                     serial_text("\r\n");
+                } else {
+                    retry_probe = 1;
                 }
             }
         }
         offset += dlen;
     }
+    return retry_probe ? 0 : 1;
 }
 
 void usb_hid_init(void) {
@@ -282,8 +288,9 @@ void usb_hid_enumerate(void) {
     for (uint8_t s = 1u; s < XHCI_MAX_SLOTS; ++s) {
         struct xhci_usb_device *dev = xhci_get_device(s);
         if (dev && !probed_slots[s]) {
-            probed_slots[s] = 1u;
-            probe_slot(s);
+            /* Do not latch a failed probe: retry on the next enumeration pass.
+               Some controllers expose the slot before control transfers settle. */
+            if (probe_slot(s)) probed_slots[s] = 1u;
         } else if (!dev && probed_slots[s]) {
             probed_slots[s] = 0u;
             for (unsigned i = 0; i < MAX_HID_DEVICES; ++i) {
@@ -296,6 +303,7 @@ void usb_hid_enumerate(void) {
 }
 
 int usb_hid_poll_key(int *out_key) {
+    static uint8_t combo_was_down;
     if (!out_key) return 0;
 
     for (unsigned i = 0; i < MAX_HID_DEVICES; ++i) {
@@ -307,6 +315,9 @@ int usb_hid_poll_key(int *out_key) {
         int n = xhci_poll_interrupt_in(hb->slot_id, hb->ep_num, rpt, hb->report_len);
         if (n >= 3) {
             uint8_t mods = rpt[0];
+            uint8_t combo_down = (uint8_t)(((mods & 0x22u) != 0u) && ((mods & 0x44u) != 0u));
+            if (combo_down && !combo_was_down) { combo_was_down = 1; *out_key = KEY_LAYOUT_TOGGLE; return 1; }
+            if (!combo_down) combo_was_down = 0;
             for (unsigned k = 2u; k < (unsigned)n && k < 8u; ++k) {
                 uint8_t usage = rpt[k];
                 if (usage >= 0x04u && usage < 0x3Fu && !key_in_prev(hb->prev_keys, usage)) {

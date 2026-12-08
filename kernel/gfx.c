@@ -1,13 +1,18 @@
 /* SPDX-License-Identifier: MIT */
 #include "gfx.h"
+#include "cyrillic_font.h"
 
 static uint32_t backbuf[GFX_MAX_W * GFX_MAX_H];
 static uint32_t screen_w, screen_h;
+static uint32_t *drawbuf = backbuf;
+static uint32_t draw_w, draw_h, draw_stride;
 
 int gfx_init(uint32_t width, uint32_t height) {
     if (width == 0 || height == 0 || width > GFX_MAX_W || height > GFX_MAX_H) return 0;
     screen_w = width;
     screen_h = height;
+    drawbuf = backbuf;
+    draw_w = width; draw_h = height; draw_stride = width;
     return 1;
 }
 
@@ -15,10 +20,17 @@ uint32_t gfx_width(void)  { return screen_w; }
 uint32_t gfx_height(void) { return screen_h; }
 
 const uint32_t *gfx_backbuffer(void) { return backbuf; }
+int gfx_target_begin(uint32_t *pixels,uint32_t width,uint32_t height,uint32_t stride) {
+    if(!pixels||!width||!height||width>GFX_MAX_W||height>GFX_MAX_H||stride<width)return 0;
+    drawbuf=pixels;draw_w=width;draw_h=height;draw_stride=stride;return 1;
+}
+void gfx_target_end(void) {
+    drawbuf=backbuf;draw_w=screen_w;draw_h=screen_h;draw_stride=screen_w;
+}
 
 void gfx_pixel(int x, int y, uint32_t color) {
-    if (x < 0 || y < 0 || (uint32_t)x >= screen_w || (uint32_t)y >= screen_h) return;
-    backbuf[(uint32_t)y * screen_w + (uint32_t)x] = color;
+    if (x < 0 || y < 0 || (uint32_t)x >= draw_w || (uint32_t)y >= draw_h) return;
+    drawbuf[(uint32_t)y * draw_stride + (uint32_t)x] = color;
 }
 
 void gfx_fill(int x, int y, int w, int h, uint32_t color) {
@@ -26,10 +38,10 @@ void gfx_fill(int x, int y, int w, int h, uint32_t color) {
     long long x1 = (long long)x + w, y1 = (long long)y + h;
     int x0 = x < 0 ? 0 : x;
     int y0 = y < 0 ? 0 : y;
-    if (x1 > (long long)screen_w) x1 = screen_w;
-    if (y1 > (long long)screen_h) y1 = screen_h;
+    if (x1 > (long long)draw_w) x1 = draw_w;
+    if (y1 > (long long)draw_h) y1 = draw_h;
     for (int yy = y0; yy < y1; yy++) {
-        uint32_t *row = backbuf + (uint32_t)yy * screen_w;
+        uint32_t *row = drawbuf + (uint32_t)yy * draw_stride;
         for (int xx = x0; xx < x1; xx++) row[xx] = color;
     }
 }
@@ -146,10 +158,64 @@ static void glyph_mode(int x, int y, char ch, uint32_t fg, uint32_t bg, int tran
     }
 }
 
+/* Decode one UTF-8 code point. Invalid sequences become '?'. */
+static uint32_t utf8_next(const unsigned char **p) {
+    const unsigned char *s = *p;
+    uint32_t cp;
+    if (s[0] < 0x80u) { *p = s + 1; return s[0]; }
+    if ((s[0] & 0xE0u) == 0xC0u && s[1] && (s[1] & 0xC0u) == 0x80u) {
+        cp = ((uint32_t)(s[0] & 0x1Fu) << 6) | (s[1] & 0x3Fu);
+        if (cp >= 0x80u) { *p = s + 2; return cp; }
+    } else if ((s[0] & 0xF0u) == 0xE0u && s[1] && s[2] &&
+               (s[1] & 0xC0u) == 0x80u && (s[2] & 0xC0u) == 0x80u) {
+        cp = ((uint32_t)(s[0] & 0x0Fu) << 12) | ((uint32_t)(s[1] & 0x3Fu) << 6) |
+             (s[2] & 0x3Fu);
+        if (cp >= 0x800u && !(cp >= 0xD800u && cp <= 0xDFFFu)) { *p = s + 3; return cp; }
+    }
+    *p = s + 1;
+    return '?';
+}
+
+static void cyrillic_glyph(int x, int y, uint32_t cp, uint32_t fg, uint32_t bg, int transparent) {
+    const uint8_t *rows = cyrillic_font[cp - 0x400u];
+    for (int r = 0; r < 12; ++r) {
+        for (int c = 0; c < 8; ++c) {
+            if (rows[r] & (uint8_t)(0x80u >> c)) gfx_pixel(x + c, y + r, fg);
+            else if (!transparent) gfx_pixel(x + c, y + r, bg);
+        }
+    }
+}
+
+static int text_draw(int x, int y, const char *s, uint32_t fg, uint32_t bg, int transparent) {
+    const unsigned char *p = (const unsigned char *)s;
+    int start = x;
+    while (*p) {
+        uint32_t cp = utf8_next(&p);
+        if (cp >= 0x400u && cp <= 0x4FFu) {
+            cyrillic_glyph(x, y, cp, fg, bg, transparent);
+            x += 9;
+        } else {
+            glyph_mode(x, y, (char)(cp <= 0x7Fu ? cp : '?'), fg, bg, transparent);
+            x += GFX_ADVANCE;
+        }
+    }
+    return x - start;
+}
+
+int gfx_text_width(const char *s) {
+    int width = 0;
+    const unsigned char *p = (const unsigned char *)s;
+    while (*p) {
+        uint32_t cp = utf8_next(&p);
+        width += (cp >= 0x400u && cp <= 0x4FFu) ? 9 : GFX_ADVANCE;
+    }
+    return width;
+}
+
 void gfx_text(int x, int y, const char *s, uint32_t fg, uint32_t bg) {
-    for (; *s; ++s, x += GFX_ADVANCE) glyph_mode(x, y, *s, fg, bg, 0);
+    (void)text_draw(x, y, s, fg, bg, 0);
 }
 
 void gfx_text_overlay(int x, int y, const char *s, uint32_t fg) {
-    for (; *s; ++s, x += GFX_ADVANCE) glyph_mode(x, y, *s, fg, 0, 1);
+    (void)text_draw(x, y, s, fg, 0, 1);
 }

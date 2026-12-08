@@ -3,6 +3,10 @@
 #include <stddef.h>
 
 #include "desktop.h"
+#include "n11.h"
+#include "nwm.h"
+#include "nxusr.h"
+#include "nap_n11.h"
 #include "gfx.h"
 #include "input.h"
 #include "ports.h"
@@ -13,6 +17,7 @@
 #include "usb_hid.h"
 #include "nap_apps.h"
 #include "shell.h"
+#include "acpi.h"
 
 #if !defined(__x86_64__) || __SIZEOF_POINTER__ != 8
 #error "NextOS requires an x86_64 compiler target"
@@ -41,10 +46,17 @@ static uint32_t usb_poll_divider;
 /* ---- power ---- */
 
 static void shutdown_cpu(void) {
+    serial_text("NextOS: ACPI S5 shutdown requested.\\r\\n");
+    if (acpi_poweroff()) {
+        /* Hardware should power off. If firmware ignores S5, fall through
+           to the emulator-compatible shutdown ports below. */
+        for (volatile unsigned i=0; i<2000000u; ++i) __asm__ volatile("pause");
+    }
     __asm__ volatile("cli");
-    outw(0x604, 0x2000);    /* QEMU (new), Bochs */
-    outw(0xB004, 0x2000);   /* QEMU (old), Bochs (old) */
+    outw(0x604, 0x2000);    /* QEMU / Bochs ACPI shutdown */
+    outw(0xB004, 0x2000);   /* legacy Bochs */
     outw(0x4004, 0x3400);   /* VirtualBox */
+    serial_text("NextOS: poweroff command sent; platform did not power off.\\r\\n");
     cpu_halt_forever();
 }
 
@@ -56,7 +68,7 @@ static void reboot_cpu(void) {
 }
 
 static void render(void) {
-    desktop_draw(&desktop, &shell);
+    nxusr_render(&desktop, &shell);
     if (framebuffer_bpp == 24)
         gfx_present24((volatile uint8_t *)framebuffer, framebuffer_pitch_bytes);
     else
@@ -77,7 +89,7 @@ static int framebuffer_valid(uint64_t addr, uint32_t w, uint32_t h, uint32_t pit
                              uint32_t bpp, uint32_t type) {
     /* The bootstrap identity-maps the first 4 GiB. Keep framebuffer there. */
     if (addr == 0 || addr >= 0x100000000ull) return 0;
-    if (w < 320 || h < 200 || w > 1920 || h > 1080) return 0;
+    if (w < 320 || h < 200 || w > 2560 || h > 1440) return 0;
     if ((bpp != 32 && bpp != 24) || type != MB_FB_TYPE_RGB) return 0;
     if ((uint64_t)pitch < (uint64_t)w * (bpp / 8u)) return 0;
     if (bpp == 32 && (pitch & 3u)) return 0;
@@ -91,6 +103,11 @@ static void handle_action(enum shell_action action) {
 }
 
 static enum shell_action dispatch_key(int key) {
+    if (key == KEY_LAYOUT_TOGGLE) {
+        kbd_toggle_layout(&keyboard);
+        shell_print(&shell, kbd_is_russian(&keyboard) ? "Раскладка: РУССКАЯ" : "Раскладка: АНГЛИЙСКАЯ");
+        return SHELL_ACTION_NONE;
+    }
     if (nap_apps_handle_key(key)) {
         return SHELL_ACTION_NONE;
     }
@@ -131,17 +148,21 @@ void kernel_main(void) {
     shell_init(&shell);
     nap_apps_init();
     nap_apps_bind_shell(&shell);
-    shell_print(&shell, "Welcome to NextOS.");
-    shell_print(&shell, "NextOS x86_64 kernel started.");
-    shell_print(&shell, "Framebuffer: Multiboot2 32-bit RGB.");
-    shell_print(&shell, "Desktop: menu, icons and system monitor.");
-    shell_print(&shell, "Type HELP; UP/DOWN recalls previous commands.");
+    shell_print(&shell, "Добро пожаловать в NextOS.");
+    shell_print(&shell, "Ядро NextOS x86_64 запущено.");
+    shell_print(&shell, "Графика: Multiboot2 RGB.");
+    shell_print(&shell, "Рабочий стол: меню, значки и монитор системы.");
+    shell_print(&shell, "Команды: HELP; история команд: стрелки ВВЕРХ/ВНИЗ.");
 
     kbd_decoder_init(&keyboard);
     mouse_decoder_init(&mouse);
-    desktop_init(&desktop);
+    n11_init();
+    nwm_init();
+    nxusr_init(&desktop);
+    nap_n11_init();
     ps2_init();
     usb_hid_init();
+    (void)acpi_init();
 
     /* Hardware inventory: discover USB host controllers before USB HID work. */
     struct pci_device usb_controllers[PCI_MAX_USB_CONTROLLERS];
@@ -190,7 +211,7 @@ void kernel_main(void) {
             } else {
                 struct mouse_event ev;
                 if (mouse_decode(&mouse, byte, &ev)) {
-                    enum shell_action a = desktop_mouse(&desktop, &shell, &ev);
+                    enum shell_action a = nxusr_pointer(&desktop, &shell, &ev);
                     if (a != SHELL_ACTION_NONE) action = a;
                     dirty = 1;
                 }
@@ -200,6 +221,7 @@ void kernel_main(void) {
         /* Poll USB HID keyboard and mouse */
         int usb_key = 0;
         while (usb_hid_poll_key(&usb_key)) {
+            usb_key = (usb_key == KEY_LAYOUT_TOGGLE) ? usb_key : kbd_translate_ascii(&keyboard, usb_key);
             enum shell_action a = dispatch_key(usb_key);
             if (a != SHELL_ACTION_NONE) action = a;
             dirty = 1;
@@ -207,7 +229,7 @@ void kernel_main(void) {
 
         struct mouse_event usb_mouse_ev;
         while (usb_hid_poll_mouse(&usb_mouse_ev)) {
-            enum shell_action a = desktop_mouse(&desktop, &shell, &usb_mouse_ev);
+            enum shell_action a = nxusr_pointer(&desktop, &shell, &usb_mouse_ev);
             if (a != SHELL_ACTION_NONE) action = a;
             dirty = 1;
         }
